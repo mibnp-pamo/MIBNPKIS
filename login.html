@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MIBNP-PAMO Admin Login</title>
+    <meta name="description" content="Admin login for the MIBNP-PAMO attendance monitoring system.">
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body class="login-body">
+    <main class="login-page">
+        <section class="login-hero">
+            <div class="login-card">
+                <div class="login-logo">PAMO</div>
+                <p class="login-eyebrow">MIBNP-PAMO</p>
+                <h1 class="login-title">Welcome Back, Personnel</h1>
+                <p class="login-copy">Sign in to access the admin side of the attendance monitoring system.</p>
+
+                <form class="login-card-form" data-login-form>
+                    <label>
+                        <span>Username</span>
+                        <input class="login-input" name="username" type="text" autocomplete="username" placeholder="Enter username" required>
+                    </label>
+                    <label>
+                        <span>Password</span>
+                        <input class="login-input" name="password" type="password" autocomplete="current-password" placeholder="Enter password" required>
+                    </label>
+                    <p class="login-message" data-login-message></p>
+                    <button class="login-submit" type="submit">Sign In</button>
+                </form>
+
+                <div class="login-footer">
+                    <span>Protected Area Management Office</span>
+                    <a href="./index.html">Back to Dashboard</a>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script src="./login.js"></script>
+</body>
+</html>
