@@ -1,4 +1,6 @@
 node_modules/
+dist/
+attendance_monitoring/
 *.log
 .vite-dev.out.log
 .vite-dev.err.log

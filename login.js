@@ -26,7 +26,9 @@ async function apiRequest(path, options = {}) {
 
 const elements = {
     form: document.querySelector("[data-login-form]"),
-    message: document.querySelector("[data-login-message]")
+    message: document.querySelector("[data-login-message]"),
+    passwordInput: document.querySelector("[data-password-input]"),
+    passwordToggle: document.querySelector("[data-password-toggle]")
 };
 
 async function checkExistingSession() {
@@ -59,5 +61,13 @@ async function handleLogin(event) {
     }
 }
 
+function handlePasswordToggle() {
+    const isHidden = elements.passwordInput.type === "password";
+    elements.passwordInput.type = isHidden ? "text" : "password";
+    elements.passwordToggle.textContent = isHidden ? "Hide" : "Show";
+    elements.passwordToggle.setAttribute("aria-label", isHidden ? "Hide password" : "Show password");
+}
+
 elements.form.addEventListener("submit", handleLogin);
+elements.passwordToggle.addEventListener("click", handlePasswordToggle);
 checkExistingSession();

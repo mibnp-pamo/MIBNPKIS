@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { readFile, writeFile, access } from "node:fs/promises";
+import { readFile, writeFile, access, mkdir, unlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
@@ -9,18 +9,24 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DATA_DIR = path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "staff.json");
+const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
+const UPLOADS_DIR = path.join(__dirname, "uploads");
 const SESSION_COOKIE = "mibnp_pamo_session";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 12;
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || "admin";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "MIBNP-PAMO123";
+const VIEWER_USERNAME = process.env.VIEWER_USERNAME || "viewer";
+const VIEWER_PASSWORD = process.env.VIEWER_PASSWORD || "PAMO-Viewer123";
+const DEFAULT_SETTINGS = {
+    announcement: "Please update office, leave, and travel statuses before the daily reporting cycle."
+};
 const PUBLIC_FILES = new Map([
     ["/", "index.html"],
     ["/index.html", "index.html"],
     ["/login.html", "login.html"],
     ["/login.js", "login.js"],
     ["/style.css", "style.css"],
-    ["/script.js", "script.js"],
-    ["/dist/index.html", path.join("dist", "index.html")]
+    ["/script.js", "script.js"]
 ]);
 
 const MIME_TYPES = {
@@ -87,10 +93,11 @@ function safeEqual(left, right) {
     return timingSafeEqual(leftHash, rightHash);
 }
 
-function createSession(username) {
+function createSession(user) {
     const token = randomBytes(32).toString("hex");
     sessions.set(token, {
-        username,
+        username: user.username,
+        role: user.role,
         expiresAt: Date.now() + SESSION_TTL_MS
     });
     return token;
@@ -131,6 +138,117 @@ async function readStaff() {
 
 async function writeStaff(staff) {
     await writeFile(DATA_FILE, JSON.stringify(staff, null, 2), "utf8");
+}
+
+function isEmbeddedPhoto(value) {
+    return typeof value === "string" && value.startsWith("data:image/");
+}
+
+function isUploadedPhotoPath(value) {
+    return typeof value === "string" && value.startsWith("/uploads/");
+}
+
+function parseDataUrl(dataUrl) {
+    const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(String(dataUrl || ""));
+    if (!match) {
+        return null;
+    }
+
+    const mimeType = match[1].toLowerCase();
+    const extensionMap = {
+        "image/jpeg": ".jpg",
+        "image/jpg": ".jpg",
+        "image/png": ".png",
+        "image/webp": ".webp",
+        "image/gif": ".gif",
+        "image/svg+xml": ".svg"
+    };
+    const extension = extensionMap[mimeType];
+    if (!extension) {
+        return null;
+    }
+
+    return {
+        extension,
+        buffer: Buffer.from(match[2], "base64")
+    };
+}
+
+async function ensureUploadsDir() {
+    await mkdir(UPLOADS_DIR, { recursive: true });
+}
+
+async function savePhotoDataUrl(dataUrl, key = "staff") {
+    const parsed = parseDataUrl(dataUrl);
+    if (!parsed) {
+        throw new Error("Invalid image upload.");
+    }
+
+    await ensureUploadsDir();
+    const digest = createHash("sha1").update(parsed.buffer).digest("hex").slice(0, 12);
+    const safeKey = String(key || "staff").replace(/[^a-zA-Z0-9_-]/g, "-").replace(/-+/g, "-").toLowerCase();
+    const filename = `${safeKey}-${Date.now()}-${digest}${parsed.extension}`;
+    const absolutePath = path.join(UPLOADS_DIR, filename);
+    await writeFile(absolutePath, parsed.buffer);
+    return `/uploads/${filename}`;
+}
+
+async function deleteUploadedPhoto(photoPath) {
+    if (!isUploadedPhotoPath(photoPath)) return;
+
+    const absolutePath = path.join(UPLOADS_DIR, path.basename(photoPath));
+    try {
+        await unlink(absolutePath);
+    } catch {
+        // Ignore cleanup errors for missing files.
+    }
+}
+
+async function normalizeIncomingPhoto(photoValue, key = "staff") {
+    const photo = String(photoValue || "").trim();
+    if (!photo) return "";
+    if (isEmbeddedPhoto(photo)) {
+        return savePhotoDataUrl(photo, key);
+    }
+    return photo;
+}
+
+async function migrateEmbeddedPhotos() {
+    const staff = await readStaff();
+    let changed = false;
+    const nextStaff = [];
+
+    for (const item of staff) {
+        if (isEmbeddedPhoto(item.photo)) {
+            nextStaff.push({
+                ...item,
+                photo: await savePhotoDataUrl(item.photo, `${item.id}-${item.name || "staff"}`)
+            });
+            changed = true;
+        } else {
+            nextStaff.push(item);
+        }
+    }
+
+    if (changed) {
+        await writeStaff(nextStaff);
+    }
+}
+
+async function readSettings() {
+    const raw = await readFile(SETTINGS_FILE, "utf8");
+    return {
+        ...DEFAULT_SETTINGS,
+        ...JSON.parse(raw)
+    };
+}
+
+async function writeSettings(settings) {
+    const nextSettings = {
+        ...DEFAULT_SETTINGS,
+        ...settings
+    };
+    await writeFile(SETTINGS_FILE, JSON.stringify(nextSettings, null, 2), "utf8");
 }
 
 function normalizeStaffPayload(payload) {
@@ -174,12 +292,38 @@ async function ensureDataFile() {
     }
 }
 
+async function ensureSettingsFile() {
+    try {
+        await access(SETTINGS_FILE);
+    } catch {
+        if (!existsSync(DATA_DIR)) {
+            throw new Error("Missing data directory. Expected data/settings.json to exist.");
+        }
+        await writeFile(SETTINGS_FILE, JSON.stringify(DEFAULT_SETTINGS, null, 2), "utf8");
+    }
+}
+
 async function handleApi(request, response, pathname) {
+    if (pathname === "/api/bootstrap" && request.method === "GET") {
+        const session = getSession(request);
+        const [settings, staff] = await Promise.all([readSettings(), readStaff()]);
+        return sendJson(response, 200, {
+            auth: {
+                authenticated: Boolean(session),
+                username: session?.username || null,
+                role: session?.role || "viewer"
+            },
+            settings,
+            staff
+        });
+    }
+
     if (pathname === "/api/auth/session" && request.method === "GET") {
         const session = getSession(request);
         return sendJson(response, 200, {
             authenticated: Boolean(session),
-            username: session?.username || null
+            username: session?.username || null,
+            role: session?.role || "viewer"
         });
     }
 
@@ -187,16 +331,22 @@ async function handleApi(request, response, pathname) {
         const payload = await readBody(request);
         const username = String(payload.username || "").trim();
         const password = String(payload.password || "");
-        const valid =
-            safeEqual(username, ADMIN_USERNAME) &&
-            safeEqual(password, ADMIN_PASSWORD);
+        const users = [
+            { username: ADMIN_USERNAME, password: ADMIN_PASSWORD, role: "admin" },
+            { username: VIEWER_USERNAME, password: VIEWER_PASSWORD, role: "viewer" }
+        ];
+        const matchedUser = users.find((user) => safeEqual(username, user.username) && safeEqual(password, user.password));
 
-        if (!valid) {
+        if (!matchedUser) {
             return sendJson(response, 401, { error: "Invalid username or password." });
         }
 
-        const token = createSession(username);
-        return sendJson(response, 200, { authenticated: true, username }, {
+        const token = createSession(matchedUser);
+        return sendJson(response, 200, {
+            authenticated: true,
+            username: matchedUser.username,
+            role: matchedUser.role
+        }, {
             "Set-Cookie": sessionCookie(token)
         });
     }
@@ -214,6 +364,27 @@ async function handleApi(request, response, pathname) {
         return sendJson(response, 200, staff);
     }
 
+    if (pathname === "/api/settings" && request.method === "GET") {
+        const settings = await readSettings();
+        return sendJson(response, 200, settings);
+    }
+
+    if (pathname === "/api/settings" && (request.method === "PUT" || request.method === "POST")) {
+        const session = getSession(request);
+        if (!session) {
+            return sendJson(response, 401, { error: "Admin login required." });
+        }
+
+        const payload = await readBody(request);
+        const settings = await readSettings();
+        const nextSettings = {
+            ...settings,
+            announcement: String(payload.announcement || "").trim() || DEFAULT_SETTINGS.announcement
+        };
+        await writeSettings(nextSettings);
+        return sendJson(response, 200, nextSettings);
+    }
+
     if (pathname === "/api/staff" && request.method === "POST") {
         const session = getSession(request);
         if (!session) {
@@ -222,6 +393,7 @@ async function handleApi(request, response, pathname) {
         const payload = normalizeStaffPayload(await readBody(request));
         const staff = await readStaff();
         payload.id = payload.id || nextStaffId(staff);
+        payload.photo = await normalizeIncomingPhoto(payload.photo, `${payload.id}-${payload.name || "staff"}`);
         if (!isValidStaff(payload)) {
             return sendJson(response, 400, { error: "Invalid staff payload." });
         }
@@ -251,9 +423,14 @@ async function handleApi(request, response, pathname) {
             if (index < 0) {
                 return sendJson(response, 404, { error: "Staff not found." });
             }
+            const previousPhoto = String(staff[index].photo || "").trim();
+            payload.photo = await normalizeIncomingPhoto(payload.photo, `${payload.id}-${payload.name || "staff"}`);
             staff[index] = payload;
             staff.sort((a, b) => a.name.localeCompare(b.name));
             await writeStaff(staff);
+            if (previousPhoto && previousPhoto !== payload.photo) {
+                await deleteUploadedPhoto(previousPhoto);
+            }
             return sendJson(response, 200, payload);
         }
 
@@ -266,7 +443,9 @@ async function handleApi(request, response, pathname) {
             if (nextStaff.length === staff.length) {
                 return sendJson(response, 404, { error: "Staff not found." });
             }
+            const removed = staff.find((item) => item.id === id);
             await writeStaff(nextStaff);
+            await deleteUploadedPhoto(removed?.photo);
             return sendJson(response, 200, { success: true });
         }
     }
@@ -275,8 +454,10 @@ async function handleApi(request, response, pathname) {
 }
 
 async function handleStatic(response, pathname) {
-    if (pathname.startsWith("/images/")) {
-        const filePath = path.join(__dirname, pathname);
+    const decodedPathname = decodeURIComponent(pathname);
+
+    if (pathname.startsWith("/images/") || pathname.startsWith("/uploads/")) {
+        const filePath = path.join(__dirname, decodedPathname);
         if (!existsSync(filePath)) {
             return sendText(response, 404, "Not found");
         }
@@ -290,7 +471,7 @@ async function handleStatic(response, pathname) {
         return;
     }
 
-    const relativePath = PUBLIC_FILES.get(pathname);
+    const relativePath = PUBLIC_FILES.get(decodedPathname) || PUBLIC_FILES.get(pathname);
     if (!relativePath) {
         return sendText(response, 404, "Not found");
     }
@@ -306,6 +487,9 @@ async function handleStatic(response, pathname) {
 
 async function start() {
     await ensureDataFile();
+    await ensureSettingsFile();
+    await ensureUploadsDir();
+    await migrateEmbeddedPhotos();
 
     const server = createServer(async (request, response) => {
         try {

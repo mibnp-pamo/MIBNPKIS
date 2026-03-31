@@ -11,19 +11,32 @@
     <main class="login-page">
         <section class="login-hero">
             <div class="login-card">
-                <div class="login-logo">PAMO</div>
-                <p class="login-eyebrow">MIBNP-PAMO</p>
-                <h1 class="login-title">Welcome Back, Personnel</h1>
-                <p class="login-copy">Sign in to access the admin side of the attendance monitoring system.</p>
+                <div class="login-brand-row">
+                    <div class="login-brand-logo">
+                        <img src="./images/DENR-LOGO-1920w.webp" alt="DENR Logo">
+                    </div>
+                    <div class="login-brand-logo login-brand-logo-mibnp">
+                        <img src="./images/MIBNP_LOGO.png" alt="MIBNP Logo">
+                    </div>
+                    <div class="login-brand-logo">
+                        <img src="./images/AHP-Logo-01.updated.png" alt="ASEAN Heritage Parks Logo">
+                    </div>
+                </div>
+                <h1 class="login-title">Welcome Back, MIBNP_Admin</h1>
+                <p class="login-copy">Sign in to access the admin attendance dashboard.</p>
 
                 <form class="login-card-form" data-login-form>
                     <label>
-                        <span>Username</span>
-                        <input class="login-input" name="username" type="text" autocomplete="username" placeholder="Enter username" required>
+                        <span>Username or Email</span>
+                        <input class="login-input" name="username" type="text" autocomplete="username" placeholder="Enter username or email" required>
+                        <small class="login-helper">Add user name or email</small>
                     </label>
                     <label>
                         <span>Password</span>
-                        <input class="login-input" name="password" type="password" autocomplete="current-password" placeholder="Enter password" required>
+                        <div class="login-password-wrap">
+                            <input class="login-input" name="password" type="password" autocomplete="current-password" placeholder="Enter password" required data-password-input>
+                            <button class="login-password-toggle" type="button" data-password-toggle aria-label="Show password">Show</button>
+                        </div>
                     </label>
                     <p class="login-message" data-login-message></p>
                     <button class="login-submit" type="submit">Sign In</button>

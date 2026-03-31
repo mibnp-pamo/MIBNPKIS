@@ -7,23 +7,69 @@
     <meta name="description" content="Viewer and admin attendance system for MIBNP-PAMO.">
     <link rel="stylesheet" href="./style.css">
 </head>
-<body>
+<body class="theme-night">
     <main class="app-shell">
         <header class="topbar glass">
-            <div>
-                <p class="eyebrow">MIBNP-PAMO</p>
-                <h1 class="app-title">Attendance Monitoring System</h1>
+            <div class="topbar-brand">
+                <div class="dashboard-logos" aria-label="DENR, MIBNP, and ASEAN Heritage Parks logos">
+                    <span class="dashboard-logo-frame">
+                        <img class="dashboard-logo dashboard-logo-denr" src="./images/DENR-LOGO-1920w.webp" alt="DENR Logo">
+                    </span>
+                    <span class="dashboard-logo-frame">
+                        <img class="dashboard-logo dashboard-logo-mibnp" src="./images/MIBNP_LOGO.png" alt="MIBNP Logo">
+                    </span>
+                    <span class="dashboard-logo-frame dashboard-logo-frame-wide">
+                        <img class="dashboard-logo dashboard-logo-ahp" src="./images/AHP-Logo-01.updated.png" alt="ASEAN Heritage Parks Logo">
+                    </span>
+                </div>
+                <div>
+                    <p class="eyebrow">MIBNP-PAMO</p>
+                    <h1 class="app-title">Attendance Monitoring Board</h1>
+                </div>
             </div>
 
             <div class="topbar-actions">
+                <button class="theme-toggle" type="button" data-theme-toggle title="Switch to Day Mode" aria-label="Switch to Day Mode">
+                    <svg class="theme-toggle-icon theme-toggle-moon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M19.5 14.6A8.5 8.5 0 0 1 9.4 4.5a8.5 8.5 0 1 0 10.1 10.1Z"></path>
+                    </svg>
+                    <svg class="theme-toggle-icon theme-toggle-sun" viewBox="0 0 24 24" aria-hidden="true">
+                        <circle cx="12" cy="12" r="4"></circle>
+                        <path d="M12 2.5v2.2M12 19.3v2.2M21.5 12h-2.2M4.7 12H2.5M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6M18.7 18.7l-1.6-1.6M6.9 6.9 5.3 5.3"></path>
+                    </svg>
+                    <span class="sr-only" data-theme-toggle-text>Night Mode</span>
+                </button>
+                <div class="mode-chip" data-role-chip title="Viewer Mode" aria-label="Viewer Mode">
+                    <svg class="mode-icon mode-icon-viewer" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M1.5 12s3.8-6.5 10.5-6.5S22.5 12 22.5 12s-3.8 6.5-10.5 6.5S1.5 12 1.5 12Z"></path>
+                        <circle cx="12" cy="12" r="3.2"></circle>
+                    </svg>
+                    <svg class="mode-icon mode-icon-admin" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 2.5 4.5 5.4v5.9c0 5.2 3.2 9.9 7.5 11.7 4.3-1.8 7.5-6.5 7.5-11.7V5.4L12 2.5Z"></path>
+                        <path d="M12 8.2a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8Zm-4 9.1a4.7 4.7 0 0 1 8 0"></path>
+                    </svg>
+                    <span class="sr-only" data-role-chip-text>Viewer Mode</span>
+                </div>
                 <div class="clock-box">
                     <div class="clock-time" data-live-time>00:00:00 AM</div>
                     <div class="clock-date" data-live-date>Loading date...</div>
                 </div>
 
                 <div class="view-switch">
-                    <button class="view-button is-active" type="button" data-view-button="viewer">Viewer</button>
-                    <button class="view-button" type="button" data-view-button="admin">Admin</button>
+                    <button class="view-button is-active" type="button" data-view-button="viewer" title="Viewer Side" aria-label="Open Viewer Side">
+                        <svg class="view-button-icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M1.5 12s3.8-6.5 10.5-6.5S22.5 12 22.5 12s-3.8 6.5-10.5 6.5S1.5 12 1.5 12Z"></path>
+                            <circle cx="12" cy="12" r="3.2"></circle>
+                        </svg>
+                        <span class="sr-only">Viewer</span>
+                    </button>
+                    <button class="view-button" type="button" data-view-button="admin" title="Admin Side" aria-label="Open Admin Side">
+                        <svg class="view-button-icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M12 2.5 4.5 5.4v5.9c0 5.2 3.2 9.9 7.5 11.7 4.3-1.8 7.5-6.5 7.5-11.7V5.4L12 2.5Z"></path>
+                            <path d="M12 8.2a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8Zm-4 9.1a4.7 4.7 0 0 1 8 0"></path>
+                        </svg>
+                        <span class="sr-only">Admin</span>
+                    </button>
                 </div>
             </div>
         </header>
@@ -36,41 +82,47 @@
                         <strong class="summary-value" data-total-count>0</strong>
                     </article>
                     <article class="summary-card office">
-                        <span class="summary-label">In Office</span>
+                        <span class="summary-label">Office</span>
                         <strong class="summary-value" data-office-count>0</strong>
                     </article>
                     <article class="summary-card leave">
-                        <span class="summary-label">On Leave</span>
+                        <span class="summary-label">Leave</span>
                         <strong class="summary-value" data-leave-count>0</strong>
                     </article>
                     <article class="summary-card travel">
-                        <span class="summary-label">On Travel</span>
+                        <span class="summary-label">Travel</span>
                         <strong class="summary-value" data-travel-count>0</strong>
                     </article>
+                </div>
+            </section>
+
+            <section class="glass announcement-panel" data-announcement-panel>
+                <div class="panel-head announcement-panel-head">
+                    <div>
+                        <h2 class="panel-title announcement-panel-title">Announcements</h2>
+                    </div>
+                </div>
+
+                <div class="announcement-box">
+                    <p class="announcement-text" data-announcement-text></p>
                 </div>
             </section>
 
             <section class="glass viewer-panel">
                 <div class="panel-head">
                     <div>
-                        <p class="eyebrow">Viewer</p>
                         <h2 class="panel-title">Office Units</h2>
                     </div>
 
                     <div class="viewer-tools">
-                        <input class="search-input compact" type="search" placeholder="Search" data-viewer-search>
+                        <input class="search-input compact" type="search" placeholder="Search staff" data-viewer-search>
                         <select class="filter-input" data-viewer-status-filter>
-                            <option value="All">All Status</option>
+                            <option value="All">All</option>
                             <option value="In Office">In Office</option>
                             <option value="On Leave">On Leave</option>
                             <option value="On Travel">On Travel</option>
                         </select>
                     </div>
-                </div>
-
-                <div class="birthday-banner" data-birthday-banner hidden>
-                    <strong>Birthday Today:</strong>
-                    <span data-birthday-text></span>
                 </div>
 
                 <div class="unit-board" data-viewer-board></div>
@@ -81,7 +133,7 @@
             <section class="glass admin-panel">
                 <div class="panel-head">
                     <div>
-                        <p class="eyebrow">Admin Side</p>
+                        <p class="eyebrow">Admin</p>
                         <h2 class="panel-title">Edit Staff</h2>
                     </div>
                     <div class="admin-toolbar">
@@ -91,11 +143,28 @@
                 </div>
 
                 <div class="admin-login-panel" data-admin-login-panel>
-                    <p class="login-note">Admin access is protected. Sign in on the separate login page to manage staff records.</p>
+                    <p class="login-note">Sign in to manage staff and announcements.</p>
                     <a class="action-button" href="./login.html">Open Login Page</a>
                 </div>
 
                 <div class="admin-grid" data-admin-workspace hidden>
+                    <section class="announcement-editor glass">
+                        <div class="announcement-editor-head">
+                            <div>
+                                <h3 class="announcement-editor-title">Announcement</h3>
+                            </div>
+                            <button class="action-button secondary" type="button" data-announcement-reset>Reset</button>
+                        </div>
+                        <label class="full-width announcement-editor-field">
+                            <span>Announcement Message</span>
+                            <textarea class="form-input form-textarea announcement-textarea" rows="3" data-announcement-input placeholder="Type announcement for the viewer dashboard"></textarea>
+                        </label>
+                        <div class="announcement-editor-actions">
+                            <button class="action-button" type="button" data-announcement-save>Save Announcement</button>
+                        </div>
+                        <p class="editor-status" data-announcement-status hidden></p>
+                    </section>
+
                     <aside class="staff-list-panel">
                         <input class="search-input" type="search" placeholder="Find staff" data-admin-search>
                         <div class="staff-list" data-admin-list></div>

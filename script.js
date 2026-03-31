@@ -8,6 +8,9 @@ const UNIT_ORDER = [
     UNIT_CONSERVATION,
     UNIT_ADMIN
 ];
+const DEFAULT_ANNOUNCEMENT = "Please update office, leave, and travel statuses before the daily reporting cycle.";
+const ANNOUNCEMENT_STORAGE_KEY = "mibnp_pamo_announcement";
+const THEME_STORAGE_KEY = "mibnp_pamo_theme";
 
 const defaultStaff = [
     { id: 1, name: "Adrian Velasco", role: "PAMO Superintendent", unit: UNIT_SUPERINTENDENT, status: "In Office", birthday: "1988-03-25", location: "Main Office", note: "Executive desk" },
@@ -64,6 +67,7 @@ const defaultStaff = [
 
 const state = {
     staff: [],
+    announcement: DEFAULT_ANNOUNCEMENT,
     viewerSearch: "",
     viewerStatus: "All",
     adminSearch: "",
@@ -73,17 +77,24 @@ const state = {
     isLoading: false,
     auth: {
         authenticated: false,
-        username: null
+        username: null,
+        role: "viewer"
     }
 };
 
 const el = {
+    themeToggle: document.querySelector("[data-theme-toggle]"),
+    themeToggleText: document.querySelector("[data-theme-toggle-text]"),
+    roleChip: document.querySelector("[data-role-chip]"),
+    roleChipText: document.querySelector("[data-role-chip-text]"),
     liveTime: document.querySelector("[data-live-time]"),
     liveDate: document.querySelector("[data-live-date]"),
     totalCount: document.querySelector("[data-total-count]"),
     officeCount: document.querySelector("[data-office-count]"),
     leaveCount: document.querySelector("[data-leave-count]"),
     travelCount: document.querySelector("[data-travel-count]"),
+    announcementPanel: document.querySelector("[data-announcement-panel]"),
+    announcementText: document.querySelector("[data-announcement-text]"),
     viewerBoard: document.querySelector("[data-viewer-board]"),
     viewerSearch: document.querySelector("[data-viewer-search]"),
     viewerStatusFilter: document.querySelector("[data-viewer-status-filter]"),
@@ -93,8 +104,6 @@ const el = {
     adminWorkspace: document.querySelector("[data-admin-workspace]"),
     adminLoginPanel: document.querySelector("[data-admin-login-panel]"),
     logoutButton: document.querySelector("[data-logout-button]"),
-    birthdayBanner: document.querySelector("[data-birthday-banner]"),
-    birthdayText: document.querySelector("[data-birthday-text]"),
     confirmModal: document.querySelector("[data-confirm-modal]"),
     confirmTitle: document.querySelector("[data-confirm-title]"),
     confirmMessage: document.querySelector("[data-confirm-message]"),
@@ -105,6 +114,10 @@ const el = {
     deleteStaff: document.querySelector("[data-delete-staff]"),
     photoPreview: document.querySelector("[data-photo-preview]"),
     photoFile: document.querySelector("[data-photo-file]"),
+    announcementInput: document.querySelector("[data-announcement-input]"),
+    announcementSave: document.querySelector("[data-announcement-save]"),
+    announcementReset: document.querySelector("[data-announcement-reset]"),
+    announcementStatus: document.querySelector("[data-announcement-status]"),
     unitSelect: document.querySelector("[data-unit-select]"),
     viewButtons: Array.from(document.querySelectorAll("[data-view-button]")),
     screens: Array.from(document.querySelectorAll("[data-screen]"))
@@ -161,26 +174,50 @@ async function apiRequest(path, options = {}) {
 }
 
 async function fetchStaffFromServer() {
-    const staff = await apiRequest("/api/staff");
-    state.staff = Array.isArray(staff) ? staff.map(normalizeStaffUnit) : defaultStaff;
+    try {
+        const staff = await apiRequest("/api/staff");
+        state.staff = Array.isArray(staff) ? staff.map(normalizeStaffUnit) : defaultStaff.map(normalizeStaffUnit);
+    } catch (error) {
+        console.warn("Falling back to bundled staff data.", error);
+        state.staff = defaultStaff.map(normalizeStaffUnit);
+    }
     state.staff.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+async function fetchBootstrapFromServer() {
+    const payload = await apiRequest("/api/bootstrap");
+    state.auth.authenticated = Boolean(payload?.auth?.authenticated);
+    state.auth.username = payload?.auth?.username || null;
+    state.auth.role = payload?.auth?.role || "viewer";
+    state.announcement = String(payload?.settings?.announcement || DEFAULT_ANNOUNCEMENT).trim() || DEFAULT_ANNOUNCEMENT;
+    state.staff = Array.isArray(payload?.staff)
+        ? payload.staff.map(normalizeStaffUnit)
+        : defaultStaff.map(normalizeStaffUnit);
+    state.staff.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function fetchSettingsFromServer() {
+    try {
+        const settings = await apiRequest("/api/settings");
+        state.announcement = String(settings?.announcement || DEFAULT_ANNOUNCEMENT).trim() || DEFAULT_ANNOUNCEMENT;
+    } catch (error) {
+        console.warn("Using default announcement settings.", error);
+        state.announcement = readAnnouncementFallback() || DEFAULT_ANNOUNCEMENT;
+    }
+}
+
 async function fetchAuthSession() {
-    const payload = await apiRequest("/api/auth/session");
-    state.auth.authenticated = Boolean(payload?.authenticated);
-    state.auth.username = payload?.username || null;
-}
-
-function todayKey() {
-    const now = new Date();
-    return `${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-}
-
-function birthdayKey(dateString) {
-    if (!dateString) return "";
-    const parts = dateString.split("-");
-    return parts.length === 3 ? `${parts[1]}-${parts[2]}` : "";
+    try {
+        const payload = await apiRequest("/api/auth/session");
+        state.auth.authenticated = Boolean(payload?.authenticated);
+        state.auth.username = payload?.username || null;
+        state.auth.role = payload?.role || "viewer";
+    } catch (error) {
+        console.warn("Auth session unavailable. Viewer mode only.", error);
+        state.auth.authenticated = false;
+        state.auth.username = null;
+        state.auth.role = "viewer";
+    }
 }
 
 function formatClock() {
@@ -241,8 +278,62 @@ function avatarDataUrl(name, status) {
     return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
+function readAnnouncementFallback() {
+    try {
+        return window.localStorage.getItem(ANNOUNCEMENT_STORAGE_KEY) || "";
+    } catch {
+        return "";
+    }
+}
+
+function writeAnnouncementFallback(message) {
+    try {
+        window.localStorage.setItem(ANNOUNCEMENT_STORAGE_KEY, message);
+    } catch {
+        // Ignore storage failures and keep runtime state only.
+    }
+}
+
+function readStoredTheme() {
+    try {
+        return window.localStorage.getItem(THEME_STORAGE_KEY) || "night";
+    } catch {
+        return "night";
+    }
+}
+
+function applyTheme(theme) {
+    const isDay = theme === "day";
+    document.body.classList.toggle("theme-day", isDay);
+    document.body.classList.toggle("theme-night", !isDay);
+
+    if (el.themeToggle) {
+        const nextThemeLabel = isDay ? "Switch to Night Mode" : "Switch to Day Mode";
+        el.themeToggle.title = nextThemeLabel;
+        el.themeToggle.setAttribute("aria-label", nextThemeLabel);
+    }
+
+    if (el.themeToggleText) {
+        el.themeToggleText.textContent = isDay ? "Day Mode" : "Night Mode";
+    }
+}
+
+function saveTheme(theme) {
+    try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+        // Ignore storage failures and keep the current runtime theme.
+    }
+}
+
+function toggleTheme() {
+    const nextTheme = document.body.classList.contains("theme-day") ? "night" : "day";
+    applyTheme(nextTheme);
+    saveTheme(nextTheme);
+}
+
 function setView(view) {
-    if (view === "admin" && !state.auth.authenticated) {
+    if (view === "admin" && (!state.auth.authenticated || state.auth.role !== "admin")) {
         window.location.href = "./login.html";
         return;
     }
@@ -257,10 +348,31 @@ function setView(view) {
 
 function renderAuthState() {
     const isAuthenticated = state.auth.authenticated;
-    el.adminLoginPanel.hidden = isAuthenticated;
-    el.adminWorkspace.hidden = !isAuthenticated;
-    el.logoutButton.hidden = !isAuthenticated;
-    el.newStaff.hidden = !isAuthenticated;
+    const isAdmin = isAuthenticated && state.auth.role === "admin";
+    const roleLabel = isAdmin ? "Admin Mode" : "Viewer Mode";
+
+    el.adminLoginPanel.hidden = isAdmin;
+    el.adminWorkspace.hidden = !isAdmin;
+    el.logoutButton.hidden = !isAdmin;
+    el.newStaff.hidden = !isAdmin;
+    el.roleChip.dataset.role = isAdmin ? "admin" : "viewer";
+    el.roleChip.title = roleLabel;
+    el.roleChip.setAttribute("aria-label", roleLabel);
+    if (el.roleChipText) {
+        el.roleChipText.textContent = roleLabel;
+    }
+
+    el.viewButtons.forEach((button) => {
+        const isAdminButton = button.dataset.viewButton === "admin";
+        button.hidden = isAdminButton && !isAdmin;
+    });
+
+    if (!isAdmin && state.currentView === "admin") {
+        state.currentView = "viewer";
+    }
+    if (!isAdmin) {
+        setView("viewer");
+    }
 }
 
 function renderSummary() {
@@ -273,6 +385,22 @@ function renderSummary() {
     el.officeCount.textContent = office;
     el.leaveCount.textContent = leave;
     el.travelCount.textContent = travel;
+}
+
+function renderAnnouncement() {
+    const message = String(state.announcement || "").trim();
+    el.announcementPanel.hidden = !message;
+    el.announcementText.textContent = message;
+    if (el.announcementInput) {
+        el.announcementInput.value = message;
+    }
+}
+
+function setAnnouncementStatus(message, tone = "info") {
+    if (!el.announcementStatus) return;
+    el.announcementStatus.hidden = !message;
+    el.announcementStatus.textContent = message || "";
+    el.announcementStatus.dataset.tone = tone;
 }
 
 function filteredViewerStaff() {
@@ -388,18 +516,6 @@ function resetFormForNew() {
     renderAdminList();
 }
 
-function renderBirthday() {
-    const celebrants = state.staff.filter((item) => birthdayKey(item.birthday) === todayKey());
-    if (!celebrants.length) {
-        el.birthdayBanner.hidden = true;
-        return;
-    }
-
-    const names = celebrants.map((item) => item.name).join(", ");
-    el.birthdayBanner.hidden = false;
-    el.birthdayText.textContent = names;
-}
-
 function renderClock() {
     el.liveTime.textContent = formatClock();
     el.liveDate.textContent = formatDate();
@@ -408,11 +524,11 @@ function renderClock() {
 function renderAll() {
     renderAuthState();
     renderSummary();
+    renderAnnouncement();
     renderViewer();
     if (state.auth.authenticated) {
         renderAdminList();
     }
-    renderBirthday();
 }
 
 function nextId() {
@@ -450,6 +566,38 @@ async function applySave(payload) {
     selectStaff(payload.id);
 }
 
+async function saveAnnouncement(message) {
+    if (!state.auth.authenticated) {
+        window.alert("Admin login required.");
+        return;
+    }
+
+    const payload = {
+        announcement: String(message || "").trim() || DEFAULT_ANNOUNCEMENT
+    };
+
+    try {
+        await apiRequest("/api/settings", {
+            method: "PUT",
+            body: JSON.stringify(payload)
+        });
+    } catch (error) {
+        if (error.status !== 404) {
+            throw error;
+        }
+
+        await apiRequest("/api/settings", {
+            method: "POST",
+            body: JSON.stringify(payload)
+        });
+    }
+
+    writeAnnouncementFallback(payload.announcement);
+    state.announcement = payload.announcement;
+    renderAnnouncement();
+    setAnnouncementStatus("Announcement saved successfully.", "success");
+}
+
 function openConfirm(title, message, action) {
     state.pendingAction = action;
     el.confirmTitle.textContent = title;
@@ -471,6 +619,7 @@ async function confirmPendingAction() {
             if (error.status === 401) {
                 state.auth.authenticated = false;
                 state.auth.username = null;
+                state.auth.role = "viewer";
                 renderAuthState();
             }
             window.alert(error.message || "Action failed.");
@@ -544,12 +693,43 @@ async function handleLogout() {
     }
     state.auth.authenticated = false;
     state.auth.username = null;
+    state.auth.role = "viewer";
     state.selectedId = null;
     resetFormForNew();
     renderAll();
 }
 
+async function handleAnnouncementSave() {
+    try {
+        setAnnouncementStatus("Saving announcement...", "info");
+        await saveAnnouncement(el.announcementInput.value);
+    } catch (error) {
+        if (error.status === 401) {
+            state.auth.authenticated = false;
+            state.auth.username = null;
+            state.auth.role = "viewer";
+            renderAuthState();
+            setAnnouncementStatus(error.message || "Admin login required.", "danger");
+            return;
+        }
+        const fallbackMessage = String(el.announcementInput.value || "").trim() || DEFAULT_ANNOUNCEMENT;
+        writeAnnouncementFallback(fallbackMessage);
+        state.announcement = fallbackMessage;
+        renderAnnouncement();
+        setAnnouncementStatus("Saved only in this browser. Restart server.mjs to restore shared saving.", "warning");
+    }
+}
+
+function handleAnnouncementReset() {
+    el.announcementInput.value = DEFAULT_ANNOUNCEMENT;
+    setAnnouncementStatus("", "info");
+}
+
 function bindEvents() {
+    if (el.themeToggle) {
+        el.themeToggle.addEventListener("click", toggleTheme);
+    }
+
     el.viewButtons.forEach((button) => {
         button.addEventListener("click", () => setView(button.dataset.viewButton));
     });
@@ -580,6 +760,8 @@ function bindEvents() {
     el.newStaff.addEventListener("click", resetFormForNew);
     el.photoFile.addEventListener("change", handlePhotoChange);
     el.deleteStaff.addEventListener("click", deleteSelectedStaff);
+    el.announcementSave.addEventListener("click", handleAnnouncementSave);
+    el.announcementReset.addEventListener("click", handleAnnouncementReset);
     el.resetForm.addEventListener("click", () => {
         if (state.selectedId) {
             selectStaff(state.selectedId);
@@ -599,18 +781,21 @@ function bindEvents() {
 
 async function refreshSharedData() {
     try {
-        await fetchAuthSession();
-        await fetchStaffFromServer();
-        renderAll();
-        if (state.auth.authenticated && state.selectedId) {
-            selectStaff(state.selectedId);
-        }
+        await fetchBootstrapFromServer();
     } catch (error) {
-        console.error(error);
+        console.warn("Bootstrap route unavailable. Falling back to individual requests.", error);
+        await fetchAuthSession();
+        await fetchSettingsFromServer();
+        await fetchStaffFromServer();
+    }
+    renderAll();
+    if (state.auth.authenticated && state.selectedId) {
+        selectStaff(state.selectedId);
     }
 }
 
 async function init() {
+    applyTheme(readStoredTheme());
     populateUnitOptions();
     bindEvents();
     resetFormForNew();
@@ -626,5 +811,5 @@ async function init() {
 
 init().catch((error) => {
     console.error(error);
-    window.alert("Unable to load shared attendance data. Start the server with: npm start");
+    window.alert("Unable to fully load the dashboard. Start the server with: npm start");
 });
