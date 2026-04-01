@@ -93,6 +93,30 @@
                         <span class="summary-label">Travel</span>
                         <strong class="summary-value" data-travel-count>0</strong>
                     </article>
+                    <article class="summary-card absent">
+                        <span class="summary-label">Absent</span>
+                        <strong class="summary-value" data-absent-count>0</strong>
+                    </article>
+                    <article class="summary-card late">
+                        <span class="summary-label">Late</span>
+                        <strong class="summary-value" data-late-count>0</strong>
+                    </article>
+                </div>
+
+                <div class="summary-insights">
+                    <article class="insight-card">
+                        <span class="insight-label">Present Rate</span>
+                        <strong class="insight-value" data-present-rate>0%</strong>
+                    </article>
+                    <article class="insight-card attention">
+                        <span class="insight-label">Needs Attention</span>
+                        <strong class="insight-value" data-attention-count>0</strong>
+                    </article>
+                    <article class="insight-card sync">
+                        <span class="insight-label">Weather Forecast</span>
+                        <strong class="insight-value" data-weather-value>--</strong>
+                        <span class="insight-meta" data-weather-meta>Loading forecast...</span>
+                    </article>
                 </div>
             </section>
 
@@ -100,6 +124,9 @@
                 <div class="panel-head announcement-panel-head">
                     <div>
                         <h2 class="panel-title announcement-panel-title">Announcements</h2>
+                    </div>
+                    <div class="viewer-meta">
+                        <span class="viewer-meta-chip" data-sync-status>Live</span>
                     </div>
                 </div>
 
@@ -112,6 +139,7 @@
                 <div class="panel-head">
                     <div>
                         <h2 class="panel-title">Office Units</h2>
+                        <p class="panel-subtitle">Staff are prioritized by attention status: Absent, Late, Travel, Leave, In Office.</p>
                     </div>
 
                     <div class="viewer-tools">
@@ -121,6 +149,8 @@
                             <option value="In Office">In Office</option>
                             <option value="On Leave">On Leave</option>
                             <option value="On Travel">On Travel</option>
+                            <option value="Absent">Absent</option>
+                            <option value="Late">Late</option>
                         </select>
                     </div>
                 </div>
@@ -193,6 +223,8 @@
                                     <option value="In Office">In Office</option>
                                     <option value="On Leave">On Leave</option>
                                     <option value="On Travel">On Travel</option>
+                                    <option value="Absent">Absent</option>
+                                    <option value="Late">Late</option>
                                 </select>
                             </label>
                             <label>

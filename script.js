@@ -11,6 +11,15 @@ const UNIT_ORDER = [
 const DEFAULT_ANNOUNCEMENT = "Please update office, leave, and travel statuses before the daily reporting cycle.";
 const ANNOUNCEMENT_STORAGE_KEY = "mibnp_pamo_announcement";
 const THEME_STORAGE_KEY = "mibnp_pamo_theme";
+const STATUS_ORDER = ["Absent", "Late", "On Travel", "On Leave", "In Office"];
+const DEFAULT_WEATHER = {
+    value: "--",
+    meta: "Weather unavailable"
+};
+const DEFAULT_COORDINATES = {
+    latitude: 12.8797,
+    longitude: 121.774
+};
 
 const defaultStaff = [
     { id: 1, name: "Adrian Velasco", role: "PAMO Superintendent", unit: UNIT_SUPERINTENDENT, status: "In Office", birthday: "1988-03-25", location: "Main Office", note: "Executive desk" },
@@ -75,6 +84,8 @@ const state = {
     currentView: "viewer",
     pendingAction: null,
     isLoading: false,
+    lastUpdatedAt: null,
+    weather: { ...DEFAULT_WEATHER },
     auth: {
         authenticated: false,
         username: null,
@@ -93,6 +104,13 @@ const el = {
     officeCount: document.querySelector("[data-office-count]"),
     leaveCount: document.querySelector("[data-leave-count]"),
     travelCount: document.querySelector("[data-travel-count]"),
+    absentCount: document.querySelector("[data-absent-count]"),
+    lateCount: document.querySelector("[data-late-count]"),
+    presentRate: document.querySelector("[data-present-rate]"),
+    attentionCount: document.querySelector("[data-attention-count]"),
+    weatherValue: document.querySelector("[data-weather-value]"),
+    weatherMeta: document.querySelector("[data-weather-meta]"),
+    syncStatus: document.querySelector("[data-sync-status]"),
     announcementPanel: document.querySelector("[data-announcement-panel]"),
     announcementText: document.querySelector("[data-announcement-text]"),
     viewerBoard: document.querySelector("[data-viewer-board]"),
@@ -124,6 +142,7 @@ const el = {
 };
 
 function populateUnitOptions() {
+    if (!el.unitSelect) return;
     el.unitSelect.innerHTML = UNIT_ORDER.map((unit) => `<option value="${unit}">${unit}</option>`).join("");
 }
 
@@ -182,6 +201,7 @@ async function fetchStaffFromServer() {
         state.staff = defaultStaff.map(normalizeStaffUnit);
     }
     state.staff.sort((a, b) => a.name.localeCompare(b.name));
+    state.lastUpdatedAt = new Date();
 }
 
 async function fetchBootstrapFromServer() {
@@ -194,6 +214,7 @@ async function fetchBootstrapFromServer() {
         ? payload.staff.map(normalizeStaffUnit)
         : defaultStaff.map(normalizeStaffUnit);
     state.staff.sort((a, b) => a.name.localeCompare(b.name));
+    state.lastUpdatedAt = new Date();
 }
 
 async function fetchSettingsFromServer() {
@@ -241,7 +262,98 @@ function formatDate() {
 function statusClass(status) {
     if (status === "In Office") return "office";
     if (status === "On Leave") return "leave";
-    return "travel";
+    if (status === "On Travel") return "travel";
+    if (status === "Absent") return "absent";
+    return "late";
+}
+
+function statusPriority(status) {
+    const index = STATUS_ORDER.indexOf(status);
+    return index === -1 ? STATUS_ORDER.length : index;
+}
+
+function formatTimeStamp(date) {
+    return new Intl.DateTimeFormat("en-US", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: true
+    }).format(date);
+}
+
+function weatherLabelFromCode(code) {
+    const map = {
+        0: "Clear",
+        1: "Mostly Clear",
+        2: "Partly Cloudy",
+        3: "Cloudy",
+        45: "Fog",
+        48: "Fog",
+        51: "Light Drizzle",
+        53: "Drizzle",
+        55: "Heavy Drizzle",
+        61: "Light Rain",
+        63: "Rain",
+        65: "Heavy Rain",
+        71: "Light Snow",
+        73: "Snow",
+        75: "Heavy Snow",
+        80: "Rain Showers",
+        81: "Rain Showers",
+        82: "Heavy Showers",
+        95: "Thunderstorm"
+    };
+    return map[code] || "Forecast";
+}
+
+function updateWeatherState(current) {
+    state.weather = current || { ...DEFAULT_WEATHER };
+}
+
+async function fetchWeatherForecast() {
+    let latitude = DEFAULT_COORDINATES.latitude;
+    let longitude = DEFAULT_COORDINATES.longitude;
+
+    try {
+        if (navigator.geolocation) {
+            const position = await new Promise((resolve, reject) => {
+                navigator.geolocation.getCurrentPosition(resolve, reject, {
+                    enableHighAccuracy: false,
+                    timeout: 4000,
+                    maximumAge: 1000 * 60 * 30
+                });
+            });
+            latitude = position.coords.latitude;
+            longitude = position.coords.longitude;
+        }
+    } catch {
+        // Fall back to office-area coordinates when browser location is unavailable.
+    }
+
+    try {
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,weather_code&timezone=auto`;
+        const response = await fetch(url);
+        if (!response.ok) {
+            throw new Error("Weather request failed.");
+        }
+
+        const payload = await response.json();
+        const temperature = Math.round(payload?.current?.temperature_2m ?? NaN);
+        const weatherCode = Number(payload?.current?.weather_code);
+        if (Number.isNaN(temperature)) {
+            throw new Error("Invalid weather payload.");
+        }
+
+        updateWeatherState({
+            value: `${temperature}°C`,
+            meta: weatherLabelFromCode(weatherCode)
+        });
+    } catch {
+        updateWeatherState({
+            value: "--",
+            meta: "Forecast unavailable"
+        });
+    }
 }
 
 function initials(name) {
@@ -259,7 +371,11 @@ function avatarDataUrl(name, status) {
             ? ["#0d3a2f", "#42e7b3"]
             : status === "On Leave"
               ? ["#4e3600", "#ffc95a"]
-              : ["#112d54", "#7dbdff"];
+              : status === "On Travel"
+                ? ["#112d54", "#7dbdff"]
+                : status === "Absent"
+                  ? ["#4b0f22", "#ff6a84"]
+                  : ["#5b2d08", "#ff9a54"];
     const label = initials(name);
     const svg = `
         <svg xmlns="http://www.w3.org/2000/svg" width="88" height="88" viewBox="0 0 88 88">
@@ -351,20 +467,28 @@ function renderAuthState() {
     const isAdmin = isAuthenticated && state.auth.role === "admin";
     const roleLabel = isAdmin ? "Admin Mode" : "Viewer Mode";
 
-    el.adminLoginPanel.hidden = isAdmin;
-    el.adminWorkspace.hidden = !isAdmin;
-    el.logoutButton.hidden = !isAdmin;
-    el.newStaff.hidden = !isAdmin;
-    el.roleChip.dataset.role = isAdmin ? "admin" : "viewer";
-    el.roleChip.title = roleLabel;
-    el.roleChip.setAttribute("aria-label", roleLabel);
+    if (el.adminLoginPanel) el.adminLoginPanel.hidden = isAdmin;
+    if (el.adminWorkspace) el.adminWorkspace.hidden = !isAdmin;
+    if (el.logoutButton) el.logoutButton.hidden = !isAdmin;
+    if (el.newStaff) el.newStaff.hidden = !isAdmin;
+    if (el.roleChip) {
+        el.roleChip.dataset.role = isAdmin ? "admin" : "viewer";
+        el.roleChip.title = roleLabel;
+        el.roleChip.setAttribute("aria-label", roleLabel);
+    }
     if (el.roleChipText) {
         el.roleChipText.textContent = roleLabel;
     }
 
     el.viewButtons.forEach((button) => {
         const isAdminButton = button.dataset.viewButton === "admin";
-        button.hidden = isAdminButton && !isAdmin;
+        button.hidden = false;
+        if (isAdminButton) {
+            const buttonLabel = isAdmin ? "Open Admin Side" : "Open Admin Login";
+            button.title = buttonLabel;
+            button.setAttribute("aria-label", buttonLabel);
+            button.classList.toggle("is-locked", !isAdmin);
+        }
     });
 
     if (!isAdmin && state.currentView === "admin") {
@@ -380,11 +504,30 @@ function renderSummary() {
     const office = state.staff.filter((item) => item.status === "In Office").length;
     const leave = state.staff.filter((item) => item.status === "On Leave").length;
     const travel = state.staff.filter((item) => item.status === "On Travel").length;
+    const absent = state.staff.filter((item) => item.status === "Absent").length;
+    const late = state.staff.filter((item) => item.status === "Late").length;
+    const present = office + late;
+    const presentRate = total ? Math.round((present / total) * 100) : 0;
+    const attention = absent + late;
 
     el.totalCount.textContent = total;
     el.officeCount.textContent = office;
     el.leaveCount.textContent = leave;
     el.travelCount.textContent = travel;
+    if (el.absentCount) el.absentCount.textContent = absent;
+    if (el.lateCount) el.lateCount.textContent = late;
+    if (el.presentRate) el.presentRate.textContent = `${presentRate}%`;
+    if (el.attentionCount) el.attentionCount.textContent = attention;
+    if (el.weatherValue) {
+        el.weatherValue.textContent = state.weather.value;
+    }
+    if (el.weatherMeta) {
+        el.weatherMeta.textContent = state.weather.meta;
+    }
+    if (el.syncStatus) {
+        el.syncStatus.textContent = state.isLoading ? "Updating" : "Live";
+        el.syncStatus.dataset.state = state.isLoading ? "updating" : "live";
+    }
 }
 
 function renderAnnouncement() {
@@ -427,14 +570,31 @@ function renderViewer() {
 
     el.viewerBoard.innerHTML = Object.entries(grouped)
         .sort((a, b) => UNIT_ORDER.indexOf(a[0]) - UNIT_ORDER.indexOf(b[0]))
-        .map(([unit, members]) => `
-            <section class="unit-card">
+        .map(([unit, members]) => {
+            const sortedMembers = members
+                .slice()
+                .sort((left, right) => {
+                    const priorityGap = statusPriority(left.status) - statusPriority(right.status);
+                    if (priorityGap !== 0) return priorityGap;
+                    return left.name.localeCompare(right.name);
+                });
+            const staffColumns = Math.max(1, Math.ceil(sortedMembers.length / 5));
+
+            return `
+            <section class="unit-card ${staffColumns > 1 ? "has-staff-columns" : ""}">
                 <div class="unit-card-head">
-                    <h3 class="unit-card-title">${unit}</h3>
-                    <p class="unit-card-count">${members.length} staff</p>
+                    <div>
+                        <h3 class="unit-card-title">${unit}</h3>
+                        <p class="unit-card-count">${members.length} staff</p>
+                    </div>
+                    <div class="unit-card-kpis">
+                        <span class="unit-chip ${members.some((member) => member.status === "Absent" || member.status === "Late") ? "is-alert" : ""}">
+                            ${members.filter((member) => member.status === "Absent" || member.status === "Late").length} alert
+                        </span>
+                    </div>
                 </div>
-                <div class="unit-staff-list">
-                    ${members
+                <div class="unit-staff-list ${staffColumns > 1 ? "is-split" : ""}" style="--unit-staff-columns: ${staffColumns};">
+                    ${sortedMembers
                         .map(
                             (member) => `
                                 <article class="unit-staff-item ${statusClass(member.status)}">
@@ -442,6 +602,7 @@ function renderViewer() {
                                     <div class="unit-staff-copy">
                                         <h4 class="unit-staff-name">${member.name}</h4>
                                         <p class="unit-staff-role">${member.role}</p>
+                                        <p class="unit-staff-meta">${member.location || member.unit}</p>
                                         <span class="unit-inline-status ${statusClass(member.status)}">${member.status}</span>
                                     </div>
                                 </article>
@@ -450,7 +611,8 @@ function renderViewer() {
                         .join("")}
                 </div>
             </section>
-        `)
+        `;
+        })
         .join("");
 }
 
@@ -479,6 +641,7 @@ function renderAdminList() {
 }
 
 function fillForm(staff) {
+    if (!el.adminForm) return;
     el.adminForm.elements.id.value = staff.id || "";
     el.adminForm.elements.name.value = staff.name || "";
     el.adminForm.elements.role.value = staff.role || "";
@@ -734,52 +897,66 @@ function bindEvents() {
         button.addEventListener("click", () => setView(button.dataset.viewButton));
     });
 
-    el.viewerSearch.addEventListener("input", (event) => {
-        state.viewerSearch = event.target.value;
-        renderViewer();
-    });
+    if (el.viewerSearch) {
+        el.viewerSearch.addEventListener("input", (event) => {
+            state.viewerSearch = event.target.value;
+            renderViewer();
+        });
+    }
 
-    el.viewerStatusFilter.addEventListener("change", (event) => {
-        state.viewerStatus = event.target.value;
-        renderViewer();
-    });
+    if (el.viewerStatusFilter) {
+        el.viewerStatusFilter.addEventListener("change", (event) => {
+            state.viewerStatus = event.target.value;
+            renderViewer();
+        });
+    }
 
-    el.adminSearch.addEventListener("input", (event) => {
-        state.adminSearch = event.target.value;
-        renderAdminList();
-    });
+    if (el.adminSearch) {
+        el.adminSearch.addEventListener("input", (event) => {
+            state.adminSearch = event.target.value;
+            renderAdminList();
+        });
+    }
 
-    el.adminList.addEventListener("click", (event) => {
-        const button = event.target.closest("[data-select-id]");
-        if (!button) return;
-        selectStaff(Number(button.dataset.selectId));
-    });
+    if (el.adminList) {
+        el.adminList.addEventListener("click", (event) => {
+            const button = event.target.closest("[data-select-id]");
+            if (!button) return;
+            selectStaff(Number(button.dataset.selectId));
+        });
+    }
 
-    el.logoutButton.addEventListener("click", handleLogout);
-    el.adminForm.addEventListener("submit", saveForm);
-    el.newStaff.addEventListener("click", resetFormForNew);
-    el.photoFile.addEventListener("change", handlePhotoChange);
-    el.deleteStaff.addEventListener("click", deleteSelectedStaff);
-    el.announcementSave.addEventListener("click", handleAnnouncementSave);
-    el.announcementReset.addEventListener("click", handleAnnouncementReset);
-    el.resetForm.addEventListener("click", () => {
-        if (state.selectedId) {
-            selectStaff(state.selectedId);
-        } else {
-            resetFormForNew();
-        }
-    });
+    if (el.logoutButton) el.logoutButton.addEventListener("click", handleLogout);
+    if (el.adminForm) el.adminForm.addEventListener("submit", saveForm);
+    if (el.newStaff) el.newStaff.addEventListener("click", resetFormForNew);
+    if (el.photoFile) el.photoFile.addEventListener("change", handlePhotoChange);
+    if (el.deleteStaff) el.deleteStaff.addEventListener("click", deleteSelectedStaff);
+    if (el.announcementSave) el.announcementSave.addEventListener("click", handleAnnouncementSave);
+    if (el.announcementReset) el.announcementReset.addEventListener("click", handleAnnouncementReset);
+    if (el.resetForm) {
+        el.resetForm.addEventListener("click", () => {
+            if (state.selectedId) {
+                selectStaff(state.selectedId);
+            } else {
+                resetFormForNew();
+            }
+        });
+    }
 
-    el.confirmCancel.addEventListener("click", closeConfirm);
-    el.confirmOk.addEventListener("click", confirmPendingAction);
-    el.confirmModal.addEventListener("click", (event) => {
-        if (event.target === el.confirmModal) {
-            closeConfirm();
-        }
-    });
+    if (el.confirmCancel) el.confirmCancel.addEventListener("click", closeConfirm);
+    if (el.confirmOk) el.confirmOk.addEventListener("click", confirmPendingAction);
+    if (el.confirmModal) {
+        el.confirmModal.addEventListener("click", (event) => {
+            if (event.target === el.confirmModal) {
+                closeConfirm();
+            }
+        });
+    }
 }
 
 async function refreshSharedData() {
+    state.isLoading = true;
+    renderSummary();
     try {
         await fetchBootstrapFromServer();
     } catch (error) {
@@ -787,6 +964,9 @@ async function refreshSharedData() {
         await fetchAuthSession();
         await fetchSettingsFromServer();
         await fetchStaffFromServer();
+        state.lastUpdatedAt = new Date();
+    } finally {
+        state.isLoading = false;
     }
     renderAll();
     if (state.auth.authenticated && state.selectedId) {
@@ -800,8 +980,10 @@ async function init() {
     bindEvents();
     resetFormForNew();
     renderClock();
+    await fetchWeatherForecast();
     await refreshSharedData();
     window.setInterval(renderClock, 1000);
+    window.setInterval(fetchWeatherForecast, 1000 * 60 * 10);
     window.setInterval(() => {
         if (state.currentView === "viewer" && !state.isLoading) {
             refreshSharedData();
